@@ -9,14 +9,19 @@ way:
 
 - **merge**: base + updates in separate files → one `.nup` with every title.
 - **split**: one `.nup` with several titles → one `.nup` per title.
+- **diff**: a full dump of a newer version (base and update already flattened
+  into one title) → an update-only `.nup` with just what changed.
+- **extract**: a title, or the whole game at a given version → plain files in
+  a folder.
 
-Nothing is decompressed, re-encoded or dropped. Each title keeps its files, its
-notes and its META blob, and every output is read back and compared with its
-source before it's kept.
+merge, split and diff copy file data as it's stored: nothing is re-encoded or
+dropped. Each title keeps its files, its notes and its META blob, and every
+`.nup` written is read back and compared with its source before it's kept.
 
 ## Requirements
 
-Python 3.8 or newer. There are no dependencies.
+Python 3.8 or newer. There are no dependencies. `diff` and `extract` read
+zstd-compressed files, and that needs Python 3.14 or newer.
 
 ## Usage
 
@@ -25,6 +30,8 @@ python nupmngr.py FOLDER                 # list what's there, then choose merge 
 python nupmngr.py scan  FOLDER           # only list
 python nupmngr.py merge FOLDER [-o DIR]  # one stacked .nup per game
 python nupmngr.py split FOLDER [-o DIR]  # one .nup per title
+python nupmngr.py diff OLD NEW [-o DIR]  # update .nup: what full dump NEW changes against OLD
+python nupmngr.py extract NUP OUT [--version V] [--full]
 ```
 
 `FOLDER` is a folder of `.nup` files, or a single `.nup` file. Outputs go to
@@ -49,6 +56,39 @@ merging v0 + v917504 + v983040 -> Mario Kart World [0400C3F00006E000][v983040].n
 
 `split` on that merged file gives back the three original files, byte for byte.
 
+### A new version arrives as a full dump
+
+Say you have the base and 1.8.0, and the 1.9.0 dump has everything flattened
+into one title:
+
+```
+> python nupmngr.py diff "D:\Switch 2" "Mario Kart World 1.9.0.nup" --from 1.8.0 --to 1.9.0
+
+1.8.0 -> 1.9.0: 576 romfs files added or changed, 136 removed, exefs 6 files
+writing Mario Kart World [0400C3F00006E800][v983040].nup
+```
+
+`OLD` can be a single `.nup` or a folder. diff uses every title of that game
+older than the new version. The update's version is read from the dump's
+`meta/*.cnmt`; if the dump doesn't have one, pass `--version`. The update holds
+the whole new exefs, the romfs files that are new or changed (compared by
+SHA-256), and `README.txt`, `CHANGED-FILES.txt` and `REMOVED-FILES.txt`. Run
+`merge` afterwards to stack it on the others.
+
+### Getting plain files out
+
+```
+python nupmngr.py extract GAME.nup OUT                      # the newest title, as stored in it
+python nupmngr.py extract GAME.nup OUT --version 917504     # one particular title
+python nupmngr.py extract GAME.nup OUT --full               # the whole game, newest version
+python nupmngr.py extract GAME.nup OUT --full --version 917504
+```
+
+`--full` writes `exefs\` and `romfs\` the way the game sees them at that
+version: base, then each update on top. Files listed in an update's
+`REMOVED-FILES.txt` are left out. If a run is stopped, running it again skips
+files that are already complete.
+
 ## How files are grouped and named
 
 - Titles are grouped into games by title ID. A base game and its updates share
@@ -67,7 +107,6 @@ merging v0 + v917504 + v983040 -> Mario Kart World [0400C3F00006E000][v983040].n
 ## Limits
 
 - A stacked package can add or replace files but can't delete them. A file an
-  update removed is still readable from an older title. Updates that list their
-  removals in `REMOVED-FILES.txt` let you delete those files by hand after
-  extracting.
+  update removed is still readable from an older title. `extract --full` leaves
+  out the files listed in `REMOVED-FILES.txt`.
 - A merge needs as much free disk space as all its inputs together.
