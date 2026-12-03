@@ -116,7 +116,9 @@ def read_text(src):
 def write_package(dst: Path, titles: list) -> Path:
     """titles: [{"tid", "version", "files": {path: src}, "blob"}] in order. Each title's root and its subdirs are
     numbered depth first, a dir's children sorted by name (dirs and files mixed), files in that order, as dumps are.
-    Data is copied as stored; data shared by files of one source is written once. Returns the written .part file."""
+    Data is copied as stored; files with the same content (SHA-256, sizes, codec) share one copy, as dumps do.
+    check_and_keep() compares every file's bytes afterwards, so a shared copy that differed would be caught.
+    Returns the written .part file."""
     dirs, files, children, pool, names, roots = [], [], [], bytearray(), {}, []
 
     def pname(s):
@@ -169,7 +171,7 @@ def write_package(dst: Path, titles: list) -> Path:
             h, codec, key = hashlib.sha256(src[1]).digest(), 0, None
         else:
             _, size, _, stored, h, codec = src
-            key = (src[0], src[2])
+            key = (h, size, stored, codec)  # same content, stored the same way: written once, across inputs too
         if key in placed:
             off = placed[key]
         else:
